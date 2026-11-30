@@ -1,1 +1,125 @@
-5
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thuiskomst Meldingen</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0f766e" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 440px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      color: #111827;
+    }
+    .card {
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 1.25rem;
+      background: #ffffff;
+    }
+    input, button {
+      width: 100%;
+      padding: 0.75rem;
+      margin-top: 0.75rem;
+      border-radius: 8px;
+      font-size: 1rem;
+      box-sizing: border-box;
+    }
+    input { border: 1px solid #d1d5db; }
+    button {
+      background: #0f766e;
+      color: #ffffff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #status {
+      margin-top: 1rem;
+      font-size: 0.9rem;
+      color: #374151;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Thuiskomst Meldingen</h1>
+    <p>Koppel de NFC-tag van je gezin om een melding te krijgen zodra er wordt gescand.</p>
+
+    <input id="tagId" type="text" placeholder="Bijv. tag_98f3a1" />
+    <button id="enableBtn">Meldingen inschakelen</button>
+    <div id="status"></div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { getMessaging, getToken } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-messaging.js";
+
+    // 1. Vervang door jouw Firebase web-configuratie uit Projectinstellingen
+    const firebaseConfig = {
+      apiKey: "JOUW_API_KEY",
+      authDomain: "JOUW_PROJECT.firebaseapp.com",
+      projectId: "JOUW_PROJECT_ID",
+      messagingSenderId: "JOUW_SENDER_ID",
+      appId: "JOUW_APP_ID"
+    };
+
+    // 2. Vervang door jouw VAPID-sleutel (Cloud Messaging -> Web Push-certificaten)
+    const VAPID_KEY = "JOUW_PUBLIEKE_VAPID_KEY";
+
+    // 3. Vervang door jouw Cloudflare Worker URL
+    const API_URL = "https://jouw-worker.workers.dev/api/v1/register-device";
+
+    const app = initializeApp(firebaseConfig);
+    const messaging = getMessaging(app);
+
+    const statusEl = document.getElementById("status");
+    const enableBtn = document.getElementById("enableBtn");
+
+    enableBtn.addEventListener("click", async () => {
+      const tagId = document.getElementById("tagId").value.trim();
+      if (!tagId) {
+        statusEl.textContent = "Vul eerst de Tag ID in.";
+        return;
+      }
+
+      try {
+        statusEl.textContent = "Service Worker registreren...";
+        const swReg = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          statusEl.textContent = "Toestemming voor meldingen is geweigerd.";
+          return;
+        }
+
+        statusEl.textContent = "Push-token ophalen...";
+        const token = await getToken(messaging, {
+          vapidKey: VAPID_KEY,
+          serviceWorkerRegistration: swReg
+        });
+
+        if (!token) {
+          statusEl.textContent = "Geen token ontvangen van Firebase.";
+          return;
+        }
+
+        statusEl.textContent = "Koppelen met server...";
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tag_id: tagId, fcm_token: token })
+        });
+
+        if (!res.ok) throw new Error("Serverfout bij opslaan");
+        statusEl.textContent = "Klaar! Je ontvangt nu meldingen voor " + tagId + ".";
+      } catch (err) {
+        statusEl.textContent = "Fout: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
+
